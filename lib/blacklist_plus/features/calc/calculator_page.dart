@@ -19,17 +19,22 @@ class CalculatorScreen extends StatefulWidget {
   State<CalculatorScreen> createState() => _CalculatorScreenState();
 }
 
+enum _CalculatorExportFormat { pdf, word }
+
 class _CalculatorScreenState extends State<CalculatorScreen> {
   final GlobalKey _headerTitleKey = GlobalKey();
   final GlobalKey _shareButtonKey = GlobalKey();
   final _sumController = TextEditingController();
   final _monthsController = TextEditingController();
   final _initialController = TextEditingController();
+  final _initialPercentController = TextEditingController();
   final _percentController = TextEditingController();
   final _roundController = TextEditingController();
   final FocusNode _monthsFocusNode = FocusNode();
+  bool _syncingInitial = false;
+  _CalculatorExportFormat _exportFormat = _CalculatorExportFormat.pdf;
 
-  DateTime _startDate = DateTime.now().add(const Duration(days: 31));
+  final DateTime _startDate = DateTime.now().add(const Duration(days: 31));
 
   double monthlyPayment = 0;
   double debt = 0;
@@ -47,10 +52,65 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
     _monthsController.text = _minMonths.toString();
     _roundController.text = '50';
     _monthsController.addListener(_handleMonthsChanged);
-    _sumController.addListener(_calculate);
-    _initialController.addListener(_calculate);
+    _sumController.addListener(_handleAmountChanged);
+    _initialController.addListener(_handleInitialAmountChanged);
+    _initialPercentController.addListener(_handleInitialPercentChanged);
     _percentController.addListener(_calculate);
     _roundController.addListener(_calculate);
+  }
+
+  double _number(TextEditingController controller) =>
+      double.tryParse(
+        controller.text.replaceAll(' ', '').replaceAll(',', '.'),
+      ) ??
+      0;
+
+  void _handleAmountChanged() {
+    if (!_syncingInitial) {
+      final amount = _number(_sumController);
+      final initial = _number(_initialController);
+      _syncingInitial = true;
+      _initialPercentController.text = amount > 0 && initial > 0
+          ? (initial / amount * 100)
+                .toStringAsFixed(2)
+                .replaceFirst(RegExp(r'\.?0+$'), '')
+          : '';
+      _syncingInitial = false;
+    }
+    _calculate();
+  }
+
+  void _handleInitialAmountChanged() {
+    if (!_syncingInitial) {
+      final amount = _number(_sumController);
+      final initial = _number(_initialController);
+      _syncingInitial = true;
+      _initialPercentController.text = amount > 0 && initial > 0
+          ? (initial / amount * 100)
+                .clamp(0, 100)
+                .toStringAsFixed(2)
+                .replaceFirst(RegExp(r'\.?0+$'), '')
+          : '';
+      _syncingInitial = false;
+    }
+    _calculate();
+  }
+
+  void _handleInitialPercentChanged() {
+    if (!_syncingInitial) {
+      final amount = _number(_sumController);
+      final percent = _number(_initialPercentController).clamp(0, 100);
+      final initial = amount * percent / 100;
+      _syncingInitial = true;
+      _initialController.text = initial > 0
+          ? NumberFormat(
+              '#,##0',
+              'ru',
+            ).format(initial).replaceAll('\u00a0', ' ')
+          : '';
+      _syncingInitial = false;
+    }
+    _calculate();
   }
 
   Future<void> _showCalculationModeMenu(BuildContext context) async {
@@ -113,6 +173,7 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
     _sumController.dispose();
     _monthsController.dispose();
     _initialController.dispose();
+    _initialPercentController.dispose();
     _percentController.dispose();
     _roundController.dispose();
     _monthsFocusNode.dispose();
@@ -143,10 +204,12 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
       final file = File('${dir.path}/$filename');
       await file.writeAsBytes(bytes, flush: true);
 
-      await Share.shareXFiles(
-        [XFile(file.path)],
-        subject: 'Расчёт рассрочки',
-        sharePositionOrigin: _sharePositionOrigin(),
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile(file.path)],
+          subject: 'Расчёт рассрочки',
+          sharePositionOrigin: _sharePositionOrigin(),
+        ),
       );
     } catch (e) {
       if (!mounted) return;
@@ -155,6 +218,80 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
         'Не удалось создать PDF: $e',
         type: AppMessageType.error,
       );
+    }
+  }
+
+  Future<void> _generateAndShareWord() async {
+    try {
+      final money = NumberFormat('#,##0', 'ru');
+      final amount = _number(_sumController);
+      final initial = _number(_initialController);
+      final initialPercent = amount > 0 ? initial / amount * 100 : 0;
+      final html =
+          '''<!doctype html><html><head><meta charset="utf-8"></head><body>
+<h1>Расчёт рассрочки</h1>
+<p><b>Дата формирования:</b> ${DateFormat('dd.MM.yyyy').format(DateTime.now())}</p>
+<h2>Входные данные</h2>
+<p><b>Сумма рассрочки:</b> ${money.format(amount)} ₽</p>
+<p><b>Первоначальный взнос:</b> ${money.format(initial)} ₽ (${initialPercent.toStringAsFixed(2)}%)</p>
+<p><b>Количество месяцев:</b> ${_monthsController.text}</p>
+<p><b>Надбавка:</b> ${_percentController.text}%</p>
+<h2>Результаты расчёта</h2>
+<p><b>Общая сумма:</b> ${money.format(total)} ₽</p>
+<p><b>Сумма долга:</b> ${money.format(debt)} ₽</p>
+<p><b>Ежемесячный платёж:</b> ${money.format(monthlyPayment)} ₽</p>
+<p><b>Переплата:</b> ${money.format(overpayment)} ₽</p>
+<p><b>Последний месяц оплаты:</b> ${DateFormat('LLLL yyyy', 'ru').format(lastPaymentDate)}</p>
+</body></html>''';
+      final dir = await getTemporaryDirectory();
+      final filename =
+          'ChS-Plus-raschet-${DateFormat('dd.MM.yyyy').format(DateTime.now())}.doc';
+      final file = File('${dir.path}/$filename');
+      await file.writeAsString(html, flush: true);
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile(file.path)],
+          subject: 'Расчёт рассрочки',
+          sharePositionOrigin: _sharePositionOrigin(),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      showAppMessage(
+        context,
+        'Не удалось создать Word: $e',
+        type: AppMessageType.error,
+      );
+    }
+  }
+
+  Future<void> _showExportMenu() async {
+    final format = await showWayPayActionSheet<_CalculatorExportFormat>(
+      context: context,
+      title: 'Формат документа',
+      items: [
+        WayPayActionSheetItem(
+          value: _CalculatorExportFormat.pdf,
+          label: 'PDF',
+          icon: _exportFormat == _CalculatorExportFormat.pdf
+              ? Icons.radio_button_checked
+              : Icons.radio_button_off,
+        ),
+        WayPayActionSheetItem(
+          value: _CalculatorExportFormat.word,
+          label: 'Word',
+          icon: _exportFormat == _CalculatorExportFormat.word
+              ? Icons.radio_button_checked
+              : Icons.radio_button_off,
+        ),
+      ],
+    );
+    if (format == null || !mounted) return;
+    setState(() => _exportFormat = format);
+    if (format == _CalculatorExportFormat.word) {
+      await _generateAndShareWord();
+    } else {
+      await _generateAndSharePdf();
     }
   }
 
@@ -189,7 +326,7 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
     final displayAmount = money(amount);
     final displayInitial = money(initial);
     final displayMonths = months.toString();
-    final displayStart = DateFormat('dd.MM.yyyy', 'ru').format(_startDate);
+    final displayInitialPercent = amount > 0 ? initial / amount * 100 : 0;
 
     final displayTotal = money(total);
     final displayDebt = money(debt);
@@ -384,13 +521,14 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
                               text: pw.TextSpan(
                                 children: [
                                   pw.TextSpan(
-                                    text: 'Начало выплат: ',
+                                    text: 'Первоначальный взнос: ',
                                     style: pw.TextStyle(
                                       color: PdfColor.fromInt(0xFF374151),
                                     ),
                                   ),
                                   pw.TextSpan(
-                                    text: displayStart,
+                                    text:
+                                        '$displayInitial ₽ (${displayInitialPercent.toStringAsFixed(2)}%)',
                                     style: pw.TextStyle(
                                       font: fontBold,
                                       color: textDark,
@@ -690,8 +828,8 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
                       width: 24,
                       height: 24,
                     ),
-                    tooltip: 'Экспорт в PDF',
-                    onPressed: _generateAndSharePdf,
+                    tooltip: 'Экспорт в PDF или Word',
+                    onPressed: _showExportMenu,
                   ),
                   IconButton(
                     icon: SvgPicture.asset(
@@ -703,6 +841,7 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
                     onPressed: () {
                       _sumController.clear();
                       _initialController.clear();
+                      _initialPercentController.clear();
                       _percentController.clear();
                       _roundController.clear();
                       _updateMonths(_minMonths);
@@ -755,8 +894,18 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
           ],
         ),
         _buildFloatingTextField(
+          controller: _initialPercentController,
+          hint: 'Первоначальный взнос, %',
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          inputFormatters: [
+            FilteringTextInputFormatter.allow(
+              RegExp(r'^\d{0,3}([.,]\d{0,2})?$'),
+            ),
+          ],
+        ),
+        _buildFloatingTextField(
           controller: _initialController,
-          hint: 'Первоначальный взнос, ₽',
+          hint: 'Сумма первого взноса, ₽',
           keyboardType: const TextInputType.numberWithOptions(),
           inputFormatters: [
             FilteringTextInputFormatter.digitsOnly,
@@ -767,7 +916,6 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
             ),
           ],
         ),
-        _buildDatePickerField(),
         _buildFloatingTextField(
           controller: _monthsController,
           hint: 'Количество месяцев',
@@ -827,101 +975,6 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
         onTap: onTap,
         inputFormatters: inputFormatters,
         readOnly: false,
-      ),
-    );
-  }
-
-  Widget _buildPickerField({
-    required TextEditingController controller,
-    required String label,
-    required VoidCallback onTap,
-    bool showClear = false,
-    VoidCallback? onClear,
-    Widget? customSuffixIcon,
-  }) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: ModalTextField(
-        controller: controller,
-        label: label,
-        hintText: label,
-        readOnly: true,
-        onTap: onTap,
-        suffixIcon: _buildDropdownSuffix(
-          showClear: showClear,
-          onClear: onClear,
-          customIcon: customSuffixIcon,
-        ),
-        suffixIconConstraints: const BoxConstraints(
-          minHeight: 24,
-          minWidth: 32,
-          maxWidth: 60,
-        ),
-      ),
-    );
-  }
-
-  Widget _buildDropdownSuffix({
-    bool showClear = false,
-    VoidCallback? onClear,
-    Widget? customIcon,
-  }) {
-    const arrow = Icon(
-      Icons.keyboard_arrow_down_rounded,
-      color: Color(AppColors.uiBorder),
-    );
-
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (showClear)
-          GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: onClear,
-            child: const Padding(
-              padding: EdgeInsets.only(right: 4),
-              child: Icon(
-                Icons.close,
-                size: 16,
-                color: Color(AppColors.uiBorder),
-              ),
-            ),
-          ),
-        customIcon ?? arrow,
-      ],
-    );
-  }
-
-  Widget _buildDatePickerField() {
-    final controller = TextEditingController(
-      text: DateFormat('dd.MM.yyyy').format(_startDate),
-    );
-
-    return _buildPickerField(
-      controller: controller,
-      label: 'Начало выплат',
-      onTap: () async {
-        await showDialog<void>(
-          context: context,
-          builder: (_) => CustomCalendar(
-            initialDate: _startDate,
-            prefix: 'Начало выплат:',
-            onDateSelected: (date) {
-              setState(() => _startDate = date);
-              controller.text = DateFormat('dd.MM.yyyy').format(_startDate);
-              _calculate();
-            },
-          ),
-        );
-      },
-      customSuffixIcon: Transform.translate(
-        offset: const Offset(-8, 0),
-        child: SvgPicture.asset(
-          SvgIcons.calendar,
-          width: 20,
-          height: 20,
-          color: const Color(0xFF6B717C),
-        ),
       ),
     );
   }
