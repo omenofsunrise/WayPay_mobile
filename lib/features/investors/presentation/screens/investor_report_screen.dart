@@ -692,6 +692,13 @@ class _InvestorReportScreenState extends State<InvestorReportScreen>
 
   List<_MetricData> _buildMetrics() {
     final isCompany = reportData?['isCompany'] == true;
+    final currentInvestorIncome =
+        reportData?['investorPaymentIncome'] ?? reportData?['investorIncome'];
+    final currentCompanyIncome =
+        reportData?['selfPaymentIncome'] ?? reportData?['allSelfIncome'];
+    final currentTotalIncome =
+        reportData?['paymentIncome'] ??
+        (_asDouble(currentInvestorIncome) + _asDouble(currentCompanyIncome));
     const hintGreen = Color(0x4D32BA8F);
     final metrics = <_MetricData>[
       _MetricData(
@@ -715,9 +722,8 @@ class _InvestorReportScreenState extends State<InvestorReportScreen>
         backgroundColor: hintGreen,
       ),
       _MetricData(
-        title: 'Общий доход',
-        value:
-            '${formatNumber(_asDouble(reportData?['allSelfIncome']) + _asDouble(reportData?['investorIncome']))} ₽',
+        title: 'Текущий общий доход',
+        value: '${formatNumber(currentTotalIncome)} ₽',
         icon: SvgIcons.rub,
         backgroundColor: hintGreen,
       ),
@@ -733,28 +739,28 @@ class _InvestorReportScreenState extends State<InvestorReportScreen>
     final incomeMetrics = isCompany
         ? [
             _MetricData(
-              title: 'Доход компании',
-              value: '${formatNumber(reportData?['investorIncome'])} ₽',
+              title: 'Текущий собственный доход',
+              value: '${formatNumber(currentCompanyIncome)} ₽',
               icon: SvgIcons.companyAmount,
               backgroundColor: hintGreen,
             ),
             _MetricData(
-              title: 'Доход от инвестора',
-              value: '${formatNumber(reportData?['allSelfIncome'])} ₽',
+              title: 'Доход от инвесторов',
+              value: '${formatNumber(currentInvestorIncome)} ₽',
               icon: SvgIcons.investorCahs,
               backgroundColor: hintGreen,
             ),
           ]
         : [
             _MetricData(
-              title: 'Доход инвестора',
-              value: '${formatNumber(reportData?['investorIncome'])} ₽',
+              title: 'Текущий доход инвестора',
+              value: '${formatNumber(currentInvestorIncome)} ₽',
               icon: SvgIcons.investorCahs,
               backgroundColor: hintGreen,
             ),
             _MetricData(
-              title: 'Доход компании',
-              value: '${formatNumber(reportData?['allSelfIncome'])} ₽',
+              title: 'Текущий доход компании',
+              value: '${formatNumber(currentCompanyIncome)} ₽',
               icon: SvgIcons.companyAmount,
               backgroundColor: hintGreen,
             ),
