@@ -25,6 +25,7 @@ import 'package:waypay_mobile/features/clients/data/data_sources/clients/clients
 import 'package:waypay_mobile/features/clients/presentation/bloc/clients/clients_bloc.dart';
 import 'package:waypay_mobile/features/credit/data/data_source/credit_remote_data_source.dart';
 import 'package:waypay_mobile/features/credit/data/data_source/credit_remote_data_source_impl.dart';
+import 'package:waypay_mobile/features/contract_templates/data/contract_template_service.dart';
 import 'package:waypay_mobile/features/objectType/data/data_source/object_type_remote_data_source.dart';
 import 'package:waypay_mobile/features/credit/presentation/bloc/credit_bloc.dart';
 import 'package:waypay_mobile/features/objectType/presentation/block/object_type_bloc.dart';
@@ -58,8 +59,6 @@ import 'package:waypay_mobile/features/payment/presentation/cubit/schedule_previ
 import 'package:waypay_mobile/features/profile/data/data_sources/employee_remote_data_source.dart';
 import 'package:waypay_mobile/features/profile/data/data_sources/employee_remote_data_source_impl.dart';
 import 'package:waypay_mobile/features/profile/presentation/bloc/employees_bloc.dart';
-import 'package:waypay_mobile/features/profile/presentation/cubit/credit_stats_cubit.dart';
-import 'package:waypay_mobile/features/profile/presentation/cubit/payment_stats_cubit.dart';
 import 'package:waypay_mobile/features/profile/presentation/cubit/profile_cubit.dart';
 import 'package:waypay_mobile/features/sold_products/data/data_sources/sold_product_remote_data_source.dart';
 import 'package:waypay_mobile/features/sold_products/data/data_sources/sold_product_remote_data_source_impl.dart';
@@ -112,6 +111,9 @@ Future<void> initDependencies() async {
   getIt.registerLazySingleton<CreditRemoteDataSource>(
     () => CreditRemoteDataSourceImpl(getIt<Dio>()),
   );
+  getIt.registerLazySingleton<ContractTemplateService>(
+    () => ContractTemplateService(getIt<Dio>()),
+  );
   getIt.registerLazySingleton<NoteRemoteDataSource>(
     () => NoteRemoteDataSourceImpl(getIt<Dio>()),
   );
@@ -154,8 +156,6 @@ Future<void> initDependencies() async {
   getIt.registerFactory(() => ProfileCubit());
   getIt.registerFactory(() => EmployeesBloc());
   getIt.registerFactory(() => CompanyCubit());
-  getIt.registerFactory(() => PaymentStatsCubit());
-  getIt.registerFactory(() => CreditStatsCubit());
   getIt.registerFactory(() => AnalyticItemsCubit());
   getIt.registerFactory(() => DebtDynamicCubit());
   getIt.registerFactory(() => InvestmentDynamicCubit());

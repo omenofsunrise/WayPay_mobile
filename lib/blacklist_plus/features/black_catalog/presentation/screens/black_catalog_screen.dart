@@ -7,11 +7,12 @@ import 'package:waypay_mobile/blacklist_plus/features/black_catalog/presentation
 import 'package:waypay_mobile/blacklist_plus/features/black_catalog/presentation/widgets/add_debt_modal.dart';
 import 'package:waypay_mobile/blacklist_plus/features/black_catalog/presentation/widgets/black_catalog_card.dart';
 import 'package:waypay_mobile/blacklist_plus/features/black_catalog/presentation/widgets/black_catalog_form_modal.dart';
-import 'package:waypay_mobile/blacklist_plus/features/stats/data/local_stats_service.dart';
 import 'package:waypay_mobile/blacklist_plus/routes/routes.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
+import 'package:waypay_mobile/blacklist_plus/assets/resources.dart';
 import 'package:waypay_flutter_library/waypay_styles.dart';
 
 class BlackCatalogScreen extends StatefulWidget {
@@ -27,6 +28,7 @@ class _BlackCatalogScreenState extends State<BlackCatalogScreen> {
   Timer? _debounce;
 
   String? _currentUserId;
+  String _currentUserName = 'Пользователь';
 
   @override
   void initState() {
@@ -52,9 +54,13 @@ class _BlackCatalogScreenState extends State<BlackCatalogScreen> {
           ? Map<String, dynamic>.from(clientRaw)
           : null;
       final id = (client?['id'] as String?) ?? '';
+      final name = (client?['name'] as String?)?.trim();
       if (!mounted) return;
       setState(() {
         _currentUserId = id;
+        if (name != null && name.isNotEmpty) {
+          _currentUserName = name;
+        }
       });
     } catch (_) {}
   }
@@ -106,7 +112,6 @@ class _BlackCatalogScreenState extends State<BlackCatalogScreen> {
         isSwindler: result.isSwindler,
         debtEndingAt: result.debtEndingAt,
       );
-      unawaited(getIt<LocalStatsService>().recordAdd());
     } catch (e) {
       _showError('Ошибка при сохранении: $e');
     }
@@ -159,14 +164,12 @@ class _BlackCatalogScreenState extends State<BlackCatalogScreen> {
     if (!confirmed) return;
     try {
       await _cubit.deleteItem(item.id);
-      unawaited(getIt<LocalStatsService>().recordDelete());
     } catch (e) {
       _showError('Не удалось удалить: $e');
     }
   }
 
   void _openDossier(BlackCatalogItem item) {
-    unawaited(getIt<LocalStatsService>().recordView());
     context.pushNamed(Routes.blackCatalogDossierScreen.toName, extra: item);
   }
 
@@ -252,17 +255,32 @@ class _BlackCatalogScreenState extends State<BlackCatalogScreen> {
         children: [
           Header(
             title: 'Чёрный список',
-            showBackButton: true,
+            showBackButton: false,
+            fullName: _currentUserName,
+            avatarRouteName: Routes.profileScreen.toName,
             showNotifications: true,
-            notificationsButton: IconButton(
-              onPressed: () =>
-                  context.pushNamed(Routes.notificationsScreen.toName),
-              icon: const Icon(
-                Icons.notifications_none,
-                color: Color(AppColors.black),
+            notificationsButton: Material(
+              color: Colors.transparent,
+              shape: const CircleBorder(),
+              child: InkWell(
+                customBorder: const CircleBorder(),
+                onTap: () => context.goNamed(Routes.notificationsScreen.toName),
+                child: SizedBox(
+                  width: 44,
+                  height: 44,
+                  child: Center(
+                    child: SvgPicture.asset(
+                      SvgIcons.bell,
+                      width: 24,
+                      height: 24,
+                      colorFilter: const ColorFilter.mode(
+                        Color(AppColors.uiBorder),
+                        BlendMode.srcIn,
+                      ),
+                    ),
+                  ),
+                ),
               ),
-              padding: EdgeInsets.zero,
-              constraints: const BoxConstraints(),
             ),
           ),
           const SizedBox(height: 12),

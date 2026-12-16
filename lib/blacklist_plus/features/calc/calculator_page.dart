@@ -1,16 +1,10 @@
 import 'dart:io';
 import 'package:waypay_mobile/blacklist_plus/assets/resources.dart';
-import 'package:waypay_mobile/blacklist_plus/core/di/dependency_injection.dart';
-import 'package:waypay_mobile/blacklist_plus/features/calc/data/calc_preset.dart';
-import 'package:waypay_mobile/blacklist_plus/features/calc/data/calc_preset_service.dart';
 import 'package:waypay_mobile/blacklist_plus/features/calc/data/calculation_mode.dart';
-import 'package:waypay_mobile/blacklist_plus/features/calc/widgets/calc_preset_modal.dart';
-import 'package:waypay_mobile/blacklist_plus/routes/routes.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_multi_formatter/flutter_multi_formatter.dart';
 import 'package:flutter_svg/flutter_svg.dart';
-import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
@@ -25,19 +19,22 @@ class CalculatorScreen extends StatefulWidget {
   State<CalculatorScreen> createState() => _CalculatorScreenState();
 }
 
+enum _CalculatorExportFormat { pdf, word }
+
 class _CalculatorScreenState extends State<CalculatorScreen> {
   final GlobalKey _headerTitleKey = GlobalKey();
   final GlobalKey _shareButtonKey = GlobalKey();
   final _sumController = TextEditingController();
   final _monthsController = TextEditingController();
   final _initialController = TextEditingController();
+  final _initialPercentController = TextEditingController();
   final _percentController = TextEditingController();
   final _roundController = TextEditingController();
   final FocusNode _monthsFocusNode = FocusNode();
+  bool _syncingInitial = false;
+  _CalculatorExportFormat _exportFormat = _CalculatorExportFormat.pdf;
 
-  final CalcPresetService _presetService = getIt<CalcPresetService>();
-
-  DateTime _startDate = DateTime.now().add(const Duration(days: 31));
+  final DateTime _startDate = DateTime.now().add(const Duration(days: 31));
 
   double monthlyPayment = 0;
   double debt = 0;
@@ -55,11 +52,65 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
     _monthsController.text = _minMonths.toString();
     _roundController.text = '50';
     _monthsController.addListener(_handleMonthsChanged);
-    _sumController.addListener(_calculate);
-    _initialController.addListener(_calculate);
-    _presetService.addListener(_onPresetsChanged);
+    _sumController.addListener(_handleAmountChanged);
+    _initialController.addListener(_handleInitialAmountChanged);
+    _initialPercentController.addListener(_handleInitialPercentChanged);
     _percentController.addListener(_calculate);
     _roundController.addListener(_calculate);
+  }
+
+  double _number(TextEditingController controller) =>
+      double.tryParse(
+        controller.text.replaceAll(' ', '').replaceAll(',', '.'),
+      ) ??
+      0;
+
+  void _handleAmountChanged() {
+    if (!_syncingInitial) {
+      final amount = _number(_sumController);
+      final initial = _number(_initialController);
+      _syncingInitial = true;
+      _initialPercentController.text = amount > 0 && initial > 0
+          ? (initial / amount * 100)
+                .toStringAsFixed(2)
+                .replaceFirst(RegExp(r'\.?0+$'), '')
+          : '';
+      _syncingInitial = false;
+    }
+    _calculate();
+  }
+
+  void _handleInitialAmountChanged() {
+    if (!_syncingInitial) {
+      final amount = _number(_sumController);
+      final initial = _number(_initialController);
+      _syncingInitial = true;
+      _initialPercentController.text = amount > 0 && initial > 0
+          ? (initial / amount * 100)
+                .clamp(0, 100)
+                .toStringAsFixed(2)
+                .replaceFirst(RegExp(r'\.?0+$'), '')
+          : '';
+      _syncingInitial = false;
+    }
+    _calculate();
+  }
+
+  void _handleInitialPercentChanged() {
+    if (!_syncingInitial) {
+      final amount = _number(_sumController);
+      final percent = _number(_initialPercentController).clamp(0, 100);
+      final initial = amount * percent / 100;
+      _syncingInitial = true;
+      _initialController.text = initial > 0
+          ? NumberFormat(
+              '#,##0',
+              'ru',
+            ).format(initial).replaceAll('\u00a0', ' ')
+          : '';
+      _syncingInitial = false;
+    }
+    _calculate();
   }
 
   Future<void> _showCalculationModeMenu(BuildContext context) async {
@@ -119,73 +170,14 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
   @override
   void dispose() {
     _monthsController.removeListener(_handleMonthsChanged);
-    _presetService.removeListener(_onPresetsChanged);
     _sumController.dispose();
     _monthsController.dispose();
     _initialController.dispose();
+    _initialPercentController.dispose();
     _percentController.dispose();
     _roundController.dispose();
     _monthsFocusNode.dispose();
     super.dispose();
-  }
-
-  void _onPresetsChanged() {
-    if (mounted) setState(() {});
-  }
-
-  Future<void> _createPreset() async {
-    final result = await showCalcPresetModal(context: context);
-    if (result == null) return;
-    await _presetService.add(
-      title: result.title,
-      amount: result.amount,
-      months: result.months,
-      initial: result.initial,
-      percent: result.percent,
-      round: result.round,
-      mode: result.mode,
-    );
-  }
-
-  Future<void> _editPreset(CalcPreset preset) async {
-    final result = await showCalcPresetModal(context: context, editing: preset);
-    if (result == null) return;
-    await _presetService.update(
-      preset.copyWith(
-        title: result.title,
-        amount: result.amount,
-        months: result.months,
-        initial: result.initial,
-        percent: result.percent,
-        round: result.round,
-        mode: result.mode,
-      ),
-    );
-  }
-
-  Future<void> _showPresetMenu(CalcPreset preset) async {
-    final action = await showWayPayActionSheet<String>(
-      context: context,
-      title: preset.title,
-      items: const [
-        WayPayActionSheetItem(
-          value: 'edit',
-          label: 'Редактировать',
-          icon: Icons.edit_outlined,
-        ),
-        WayPayActionSheetItem(
-          value: 'delete',
-          label: 'Удалить',
-          icon: Icons.delete_outline,
-          isDestructive: true,
-        ),
-      ],
-    );
-    if (action == 'edit') {
-      await _editPreset(preset);
-    } else if (action == 'delete') {
-      await _presetService.remove(preset.id);
-    }
   }
 
   Rect? _sharePositionOrigin() {
@@ -212,10 +204,12 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
       final file = File('${dir.path}/$filename');
       await file.writeAsBytes(bytes, flush: true);
 
-      await Share.shareXFiles(
-        [XFile(file.path)],
-        subject: 'Расчёт рассрочки',
-        sharePositionOrigin: _sharePositionOrigin(),
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile(file.path)],
+          subject: 'Расчёт рассрочки',
+          sharePositionOrigin: _sharePositionOrigin(),
+        ),
       );
     } catch (e) {
       if (!mounted) return;
@@ -224,6 +218,80 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
         'Не удалось создать PDF: $e',
         type: AppMessageType.error,
       );
+    }
+  }
+
+  Future<void> _generateAndShareWord() async {
+    try {
+      final money = NumberFormat('#,##0', 'ru');
+      final amount = _number(_sumController);
+      final initial = _number(_initialController);
+      final initialPercent = amount > 0 ? initial / amount * 100 : 0;
+      final html =
+          '''<!doctype html><html><head><meta charset="utf-8"></head><body>
+<h1>Расчёт рассрочки</h1>
+<p><b>Дата формирования:</b> ${DateFormat('dd.MM.yyyy').format(DateTime.now())}</p>
+<h2>Входные данные</h2>
+<p><b>Сумма рассрочки:</b> ${money.format(amount)} ₽</p>
+<p><b>Первоначальный взнос:</b> ${money.format(initial)} ₽ (${initialPercent.toStringAsFixed(2)}%)</p>
+<p><b>Количество месяцев:</b> ${_monthsController.text}</p>
+<p><b>Надбавка:</b> ${_percentController.text}%</p>
+<h2>Результаты расчёта</h2>
+<p><b>Общая сумма:</b> ${money.format(total)} ₽</p>
+<p><b>Сумма долга:</b> ${money.format(debt)} ₽</p>
+<p><b>Ежемесячный платёж:</b> ${money.format(monthlyPayment)} ₽</p>
+<p><b>Переплата:</b> ${money.format(overpayment)} ₽</p>
+<p><b>Последний месяц оплаты:</b> ${DateFormat('LLLL yyyy', 'ru').format(lastPaymentDate)}</p>
+</body></html>''';
+      final dir = await getTemporaryDirectory();
+      final filename =
+          'ChS-Plus-raschet-${DateFormat('dd.MM.yyyy').format(DateTime.now())}.doc';
+      final file = File('${dir.path}/$filename');
+      await file.writeAsString(html, flush: true);
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile(file.path)],
+          subject: 'Расчёт рассрочки',
+          sharePositionOrigin: _sharePositionOrigin(),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      showAppMessage(
+        context,
+        'Не удалось создать Word: $e',
+        type: AppMessageType.error,
+      );
+    }
+  }
+
+  Future<void> _showExportMenu() async {
+    final format = await showWayPayActionSheet<_CalculatorExportFormat>(
+      context: context,
+      title: 'Формат документа',
+      items: [
+        WayPayActionSheetItem(
+          value: _CalculatorExportFormat.pdf,
+          label: 'PDF',
+          icon: _exportFormat == _CalculatorExportFormat.pdf
+              ? Icons.radio_button_checked
+              : Icons.radio_button_off,
+        ),
+        WayPayActionSheetItem(
+          value: _CalculatorExportFormat.word,
+          label: 'Word',
+          icon: _exportFormat == _CalculatorExportFormat.word
+              ? Icons.radio_button_checked
+              : Icons.radio_button_off,
+        ),
+      ],
+    );
+    if (format == null || !mounted) return;
+    setState(() => _exportFormat = format);
+    if (format == _CalculatorExportFormat.word) {
+      await _generateAndShareWord();
+    } else {
+      await _generateAndSharePdf();
     }
   }
 
@@ -258,7 +326,7 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
     final displayAmount = money(amount);
     final displayInitial = money(initial);
     final displayMonths = months.toString();
-    final displayStart = DateFormat('dd.MM.yyyy', 'ru').format(_startDate);
+    final displayInitialPercent = amount > 0 ? initial / amount * 100 : 0;
 
     final displayTotal = money(total);
     final displayDebt = money(debt);
@@ -453,13 +521,14 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
                               text: pw.TextSpan(
                                 children: [
                                   pw.TextSpan(
-                                    text: 'Начало выплат: ',
+                                    text: 'Первоначальный взнос: ',
                                     style: pw.TextStyle(
                                       color: PdfColor.fromInt(0xFF374151),
                                     ),
                                   ),
                                   pw.TextSpan(
-                                    text: displayStart,
+                                    text:
+                                        '$displayInitial ₽ (${displayInitialPercent.toStringAsFixed(2)}%)',
                                     style: pw.TextStyle(
                                       font: fontBold,
                                       color: textDark,
@@ -744,16 +813,6 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   IconButton(
-                    icon: const Icon(
-                      Icons.description_outlined,
-                      size: 24,
-                      color: Color(AppColors.black),
-                    ),
-                    tooltip: 'Шаблоны документов',
-                    onPressed: () =>
-                        context.goNamed(Routes.templatesScreen.toName),
-                  ),
-                  IconButton(
                     icon: SvgPicture.asset(
                       SvgIcons.calcMode,
                       width: 24,
@@ -769,8 +828,8 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
                       width: 24,
                       height: 24,
                     ),
-                    tooltip: 'Экспорт в PDF',
-                    onPressed: _generateAndSharePdf,
+                    tooltip: 'Экспорт в PDF или Word',
+                    onPressed: _showExportMenu,
                   ),
                   IconButton(
                     icon: SvgPicture.asset(
@@ -782,6 +841,7 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
                     onPressed: () {
                       _sumController.clear();
                       _initialController.clear();
+                      _initialPercentController.clear();
                       _percentController.clear();
                       _roundController.clear();
                       _updateMonths(_minMonths);
@@ -817,73 +877,9 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
     );
   }
 
-  void _applyPreset(CalcPreset preset) {
-    _sumController.text = _formatCurrency(preset.amount.toDouble());
-    _initialController.text = preset.initial == 0
-        ? ''
-        : _formatCurrency(preset.initial.toDouble());
-    _percentController.text = preset.percent.toString();
-    _roundController.text = preset.round.toString();
-    setState(() {
-      _calculationMode = preset.mode;
-    });
-    _updateMonths(preset.months);
-  }
-
-  Widget _buildPresetsSection() {
-    final presets = _presetService.presets;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Категории наценки',
-            style: AppStyle.manrope(
-              size: 14,
-              weight: FontWeight.w600,
-              color: const Color(AppColors.black),
-            ),
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'Тап — применить, долгое нажатие — редактировать',
-            style: AppStyle.manrope(
-              size: 11,
-              weight: FontWeight.w400,
-              color: const Color(AppColors.uiBorder),
-            ),
-          ),
-          const SizedBox(height: 8),
-          SizedBox(
-            height: 40,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              itemCount: presets.length + 1,
-              separatorBuilder: (_, _) => const SizedBox(width: 8),
-              itemBuilder: (context, index) {
-                if (index == 0) {
-                  return _AddPresetChip(onTap: _createPreset);
-                }
-                final preset = presets[index - 1];
-                return _PresetChip(
-                  label: '${preset.title} · ${preset.percent}%',
-                  onTap: () => _applyPreset(preset),
-                  onLongPress: () => _showPresetMenu(preset),
-                );
-              },
-            ),
-          ),
-          const SizedBox(height: 12),
-        ],
-      ),
-    );
-  }
-
   Widget _buildInputSection() {
     return Column(
       children: [
-        _buildPresetsSection(),
         _buildFloatingTextField(
           controller: _sumController,
           hint: 'Сумма рассрочки, ₽',
@@ -898,8 +894,18 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
           ],
         ),
         _buildFloatingTextField(
+          controller: _initialPercentController,
+          hint: 'Первоначальный взнос, %',
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          inputFormatters: [
+            FilteringTextInputFormatter.allow(
+              RegExp(r'^\d{0,3}([.,]\d{0,2})?$'),
+            ),
+          ],
+        ),
+        _buildFloatingTextField(
           controller: _initialController,
-          hint: 'Первоначальный взнос, ₽',
+          hint: 'Сумма первого взноса, ₽',
           keyboardType: const TextInputType.numberWithOptions(),
           inputFormatters: [
             FilteringTextInputFormatter.digitsOnly,
@@ -910,7 +916,6 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
             ),
           ],
         ),
-        _buildDatePickerField(),
         _buildFloatingTextField(
           controller: _monthsController,
           hint: 'Количество месяцев',
@@ -970,101 +975,6 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
         onTap: onTap,
         inputFormatters: inputFormatters,
         readOnly: false,
-      ),
-    );
-  }
-
-  Widget _buildPickerField({
-    required TextEditingController controller,
-    required String label,
-    required VoidCallback onTap,
-    bool showClear = false,
-    VoidCallback? onClear,
-    Widget? customSuffixIcon,
-  }) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      child: ModalTextField(
-        controller: controller,
-        label: label,
-        hintText: label,
-        readOnly: true,
-        onTap: onTap,
-        suffixIcon: _buildDropdownSuffix(
-          showClear: showClear,
-          onClear: onClear,
-          customIcon: customSuffixIcon,
-        ),
-        suffixIconConstraints: const BoxConstraints(
-          minHeight: 24,
-          minWidth: 32,
-          maxWidth: 60,
-        ),
-      ),
-    );
-  }
-
-  Widget _buildDropdownSuffix({
-    bool showClear = false,
-    VoidCallback? onClear,
-    Widget? customIcon,
-  }) {
-    const arrow = Icon(
-      Icons.keyboard_arrow_down_rounded,
-      color: Color(AppColors.uiBorder),
-    );
-
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (showClear)
-          GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: onClear,
-            child: const Padding(
-              padding: EdgeInsets.only(right: 4),
-              child: Icon(
-                Icons.close,
-                size: 16,
-                color: Color(AppColors.uiBorder),
-              ),
-            ),
-          ),
-        customIcon ?? arrow,
-      ],
-    );
-  }
-
-  Widget _buildDatePickerField() {
-    final controller = TextEditingController(
-      text: DateFormat('dd.MM.yyyy').format(_startDate),
-    );
-
-    return _buildPickerField(
-      controller: controller,
-      label: 'Начало выплат',
-      onTap: () async {
-        await showDialog<void>(
-          context: context,
-          builder: (_) => CustomCalendar(
-            initialDate: _startDate,
-            prefix: 'Начало выплат:',
-            onDateSelected: (date) {
-              setState(() => _startDate = date);
-              controller.text = DateFormat('dd.MM.yyyy').format(_startDate);
-              _calculate();
-            },
-          ),
-        );
-      },
-      customSuffixIcon: Transform.translate(
-        offset: const Offset(-8, 0),
-        child: SvgPicture.asset(
-          SvgIcons.calendar,
-          width: 20,
-          height: 20,
-          color: const Color(0xFF6B717C),
-        ),
       ),
     );
   }
@@ -1216,95 +1126,6 @@ class PaymentLineBar extends StatelessWidget {
               },
             ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _PresetChip extends StatelessWidget {
-  final String label;
-  final VoidCallback onTap;
-  final VoidCallback? onLongPress;
-
-  const _PresetChip({
-    required this.label,
-    required this.onTap,
-    this.onLongPress,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: const Color(AppColors.greenTie),
-      borderRadius: BorderRadius.circular(20),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(20),
-        onTap: onTap,
-        onLongPress: onLongPress,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(
-                Icons.bolt_outlined,
-                size: 16,
-                color: Color(AppColors.primary),
-              ),
-              const SizedBox(width: 6),
-              Text(
-                label,
-                style: AppStyle.manrope(
-                  size: 13,
-                  weight: FontWeight.w600,
-                  color: const Color(AppColors.primary),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _AddPresetChip extends StatelessWidget {
-  final VoidCallback onTap;
-  const _AddPresetChip({required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: const Color(AppColors.white),
-      borderRadius: BorderRadius.circular(20),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(20),
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-              color: const Color(AppColors.primary),
-              width: 1.2,
-            ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.add, size: 16, color: Color(AppColors.primary)),
-              const SizedBox(width: 6),
-              Text(
-                'Создать',
-                style: AppStyle.manrope(
-                  size: 13,
-                  weight: FontWeight.w600,
-                  color: const Color(AppColors.primary),
-                ),
-              ),
-            ],
-          ),
         ),
       ),
     );

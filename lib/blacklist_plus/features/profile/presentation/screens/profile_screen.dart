@@ -82,12 +82,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
       body: SafeArea(
         child: Column(
           children: [
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 16),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Header(
                 title: 'Профиль',
                 showNotifications: false,
                 showAvatar: false,
+                showBackButton: true,
+                fallbackRoute: Routes.blacklistScreen.toPath,
               ),
             ),
             Expanded(
@@ -117,22 +119,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             onTap: () => AppModeController.instance.switchTo(
                               AppMode.waypay,
                             ),
-                          ),
-                          const SizedBox(height: 12),
-                          _NavTile(
-                            icon: Icons.bar_chart_rounded,
-                            title: 'Статистика и долги',
-                            subtitle: 'Активность и локальный журнал долгов',
-                            onTap: () =>
-                                context.goNamed(Routes.statsScreen.toName),
-                          ),
-                          const SizedBox(height: 12),
-                          _NavTile(
-                            icon: Icons.description_outlined,
-                            title: 'Шаблоны документов',
-                            subtitle: 'Расписки, акты и уведомления',
-                            onTap: () =>
-                                context.goNamed(Routes.templatesScreen.toName),
                           ),
                           const SizedBox(height: 24),
                           const ProfileBlackCatalog(
