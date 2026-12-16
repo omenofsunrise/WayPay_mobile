@@ -43,7 +43,10 @@ class BlackCatalogListCubit extends Cubit<BlackCatalogListState> {
     emit(const BlackCatalogListLoading());
     try {
       final response = await _dataSource.search(name: query);
-      if (response.blackCatalogs.isEmpty) {
+      final visibleItems = response.blackCatalogs
+          .where((item) => item.isVisibleSearchResult)
+          .toList();
+      if (visibleItems.isEmpty) {
         emit(
           BlackCatalogListEmpty(
             totalCount: null,
@@ -54,8 +57,8 @@ class BlackCatalogListCubit extends Cubit<BlackCatalogListState> {
       } else {
         emit(
           BlackCatalogListLoaded(
-            items: response.blackCatalogs,
-            totalCount: response.count,
+            items: visibleItems,
+            totalCount: visibleItems.length,
             query: query,
           ),
         );

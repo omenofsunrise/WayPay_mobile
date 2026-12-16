@@ -53,12 +53,18 @@ class BlackCatalogItem {
     final now = DateTime.now();
     final todayStart = DateTime(now.year, now.month, now.day);
     return debts.where((d) {
+      if (d.payed) return false;
       final end = DateTime.tryParse(d.debtEndingAt);
       if (end == null) return false;
       final endStart = DateTime(end.year, end.month, end.day);
       return !endStart.isBefore(todayStart);
     }).toList();
   }
+
+  /// В поиске показываются только люди из чёрного списка или с действующим
+  /// неоплаченным оформлением. Завершённые и оплаченные оформления скрываются.
+  bool get isVisibleSearchResult =>
+      isSwindler == true || activeDebts.isNotEmpty;
 
   List<Debt> get expiredDebts {
     final now = DateTime.now();
