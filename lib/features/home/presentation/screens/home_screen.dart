@@ -1,9 +1,11 @@
 import 'package:waypay_mobile/features/notifications/presentation/widgets/notifications_bell_button.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:waypay_mobile/core/di/dependency_injection.dart';
 import 'package:waypay_mobile/core/navigation/app_destinations.dart';
 import 'package:waypay_mobile/core/network/dio_client.dart';
 import 'package:waypay_mobile/core/storage/user_storage.dart';
+import 'package:waypay_mobile/features/auth/data/data_sources/auth_remote_data_source.dart';
 import 'package:waypay_mobile/features/home/domain/repositories/home_repository_impl.dart';
 import 'package:waypay_mobile/features/profile/data/models/employee.dart';
 import 'package:waypay_flutter_library/waypay_styles.dart';
@@ -58,9 +60,27 @@ class _HomeScreenState extends State<HomeScreen> {
     _loadEmployeeData();
   }
 
+  Future<EmployeeModel> _loadEmployeeDataWithCompanySettings() async {
+    try {
+      final info = await getIt<AuthRemoteDataSource>().getAuthInfo();
+      final employee = info['employee'] as Map<String, dynamic>?;
+      if (employee != null) {
+        await UserStorage().saveCompanySettings(employee);
+      }
+    } catch (_) {
+      // Не блокируем главную при временной ошибке Auth/info: данные дашборда
+      // всё равно могут загрузиться, а сохранённые настройки останутся активны.
+    }
+
+    return _getEmployeeDataUseCase();
+  }
+
   void _loadEmployeeData() {
     setState(() {
-      _employeeDataFuture = _getEmployeeDataUseCase();
+      // Настройки компании обновляются до построения карточек. Это важно для
+      // пользователей, которые после обновления приложения вошли по старой
+      // сохранённой сессии и ещё не имеют флагов в локальном хранилище.
+      _employeeDataFuture = _loadEmployeeDataWithCompanySettings();
     });
   }
 
@@ -519,26 +539,34 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
           // Подтверждение платежей выключено — делить их на подтверждённые
           // и нет незачем, показываем общую сумму.
-          if (UserStorage().paymentAcceptance) ...[
-            WayPayDashboardCard(
-              title: 'Подтверждённые платежи',
-              value: _formatCurrency(data.approvedPaymentsAmount),
-              additionalValue: '${_formatCount(approvedCount)} шт',
+          ValueListenableBuilder<bool>(
+            valueListenable: UserStorage().paymentAcceptanceNotifier,
+            builder: (_, paymentAcceptance, __) => Column(
+              children: paymentAcceptance
+                  ? [
+                      WayPayDashboardCard(
+                        title: 'Подтверждённые платежи',
+                        value: _formatCurrency(data.approvedPaymentsAmount),
+                        additionalValue: '${_formatCount(approvedCount)} шт',
+                      ),
+                      WayPayDashboardCard(
+                        title: 'Неподтверждённые платежи',
+                        value: _formatCurrency(data.disapprovePaymentsAmount),
+                        additionalValue: '${_formatCount(disapprovedCount)} шт',
+                        valueColor: const Color(AppColors.red),
+                      ),
+                    ]
+                  : [
+                      WayPayDashboardCard(
+                        title: 'Платежи',
+                        value: _formatCurrency(
+                          (data.approvedPaymentsAmount ?? 0) +
+                              (data.disapprovePaymentsAmount ?? 0),
+                        ),
+                      ),
+                    ],
             ),
-            WayPayDashboardCard(
-              title: 'Неподтверждённые платежи',
-              value: _formatCurrency(data.disapprovePaymentsAmount),
-              additionalValue: '${_formatCount(disapprovedCount)} шт',
-              valueColor: const Color(AppColors.red),
-            ),
-          ] else
-            WayPayDashboardCard(
-              title: 'Платежи',
-              value: _formatCurrency(
-                (data.approvedPaymentsAmount ?? 0) +
-                    (data.disapprovePaymentsAmount ?? 0),
-              ),
-            ),
+          ),
         ],
       ),
     );
