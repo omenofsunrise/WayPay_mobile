@@ -113,6 +113,14 @@ class TokenStorage {
     return pin;
   }
 
+  /// PIN привязан к конкретной серверной сессии (refresh token), а не только
+  /// к устройству. После новой авторизации сервер создаёт новую сессию без
+  /// PIN, поэтому старое локальное значение использовать нельзя.
+  Future<void> clearPinCode() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(_pinCodeKey);
+  }
+
   Future<void> clearAll() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_accessKey);

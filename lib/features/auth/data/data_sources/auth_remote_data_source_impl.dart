@@ -45,6 +45,10 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
         if (data.containsKey('accessToken') &&
             data.containsKey('refreshToken')) {
           final tokenStorage = TokenStorage();
+          // Auth/confirm создаёт новую серверную сессию. Сохранённый PIN
+          // относится к предыдущему refresh token и блокирует настройку PIN
+          // для новой сессии, оставляя экран ввода в подвешенном состоянии.
+          await tokenStorage.clearPinCode();
           await tokenStorage.saveTokens(
             accessToken: data['accessToken'] as String,
             refreshToken: data['refreshToken'] as String,
