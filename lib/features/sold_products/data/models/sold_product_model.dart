@@ -32,8 +32,8 @@ class SoldProductModel {
 
   double get totalAmount {
     final baseAmount = price;
-    var additionalAmount =
-        surchargeAmount ?? (baseAmount * surcharge! / 100) ?? 0.0;
+    final additionalAmount =
+        surchargeAmount ?? (baseAmount * (surcharge ?? 0.0) / 100);
     return baseAmount + additionalAmount;
   }
 
